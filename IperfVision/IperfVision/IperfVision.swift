@@ -128,6 +128,38 @@ nonisolated struct Root: Decodable{
     let end: End
 }
 
+// What gets written into APV_reading.json (written on the client only)
+nonisolated struct APV_reading: Encodable{
+    let received_mbps: Float64   // measured by the server (e.g. the Vision Pro)
+    let sent_mbps: Float64       // measured by the client (this Mac)
+    let server_host: String
+    let timestamp: String
+}
+
+// Writes the latest result to APV_reading.json in the app's Documents folder.
+// Overwrites the file on every run.
+nonisolated func write_APV_reading(sent_mbps: Float64, received_mbps: Float64, host: String) {
+    let reading = APV_reading(
+        received_mbps: received_mbps,
+        sent_mbps: sent_mbps,
+        server_host: host,
+        timestamp: ISO8601DateFormatter().string(from: Date())
+    )
+
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+
+    do{
+        let data = try encoder.encode(reading)
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let fileURL = docs.appendingPathComponent("APV_reading.json")
+        try data.write(to: fileURL)
+        print("Saved reading to \(fileURL.path)")
+    } catch{
+        print("JSON WRITE ERROR")
+    }
+}
+
 @concurrent
 func run_server() async throws -> Float64 {
     let test = iperf_new_test()
@@ -199,6 +231,7 @@ func run_client(host: String) async throws -> Float64 {
         let decoder = JSONDecoder()
         let root = try decoder.decode(Root.self, from: jsondata)
         let bandwidth = root.end.sum_sent.bits_per_second / 1000000
+        write_APV_reading(sent_mbps: bandwidth, received_mbps: root.end.sum_received.bits_per_second / 1000000, host: host)
         iperf_free_test(test)
         return bandwidth;
     } catch{
